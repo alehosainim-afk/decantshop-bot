@@ -84,11 +84,12 @@ function scentEmbed(p, eng = base) {
       { name: "Preis", value: `**3 ml: ${eur(priceOf(p))}**`, inline: true },
       { name: "Lager", value: lager, inline: true },
     )
-    .setFooter({ text: "Abfüllung aus dem Originalflakon · aktuell nur 3 ml" });
+    .setFooter({ text: "Abfüllung aus dem Originalflakon · aktuell nur 3 ml", ...(fs.existsSync(path.join(ASSETS, "logo.png")) ? { iconURL: "attachment://logo.png" } : {}) });
   if (fs.existsSync(path.join(ASSETS, `f${p.id}.png`))) e.setThumbnail(`attachment://f${p.id}.png`);
   return e;
 }
-const scentFile = p => fs.existsSync(path.join(ASSETS, `f${p.id}.png`)) ? [new AttachmentBuilder(path.join(ASSETS, `f${p.id}.png`), { name: `f${p.id}.png` })] : [];
+const scentFile = p => [...(fs.existsSync(path.join(ASSETS, `f${p.id}.png`)) ? [new AttachmentBuilder(path.join(ASSETS, `f${p.id}.png`), { name: `f${p.id}.png` })] : []),
+  ...(fs.existsSync(path.join(ASSETS, "logo.png")) ? [new AttachmentBuilder(path.join(ASSETS, "logo.png"), { name: "logo.png" })] : [])];
 function scentComponents(p, guildId) {
   const n = stockOf(p), g = store.guild(guildId);
   const row = new ActionRowBuilder().addComponents(
@@ -152,7 +153,16 @@ async function upsertMessage(guild, channel, key, payload, withFiles) {
   g.messages[key] = m.id; store.save();
   return m;
 }
-const infoEmbed = ({ title, description }) => new EmbedBuilder().setColor(content.GOLD).setTitle(title).setDescription(description);
+const has = f => fs.existsSync(path.join(ASSETS, f));
+const infoFiles = banner => [...(has("logo.png") ? [new AttachmentBuilder(path.join(ASSETS, "logo.png"), { name: "logo.png" })] : []),
+  ...(banner && has("banner.png") ? [new AttachmentBuilder(path.join(ASSETS, "banner.png"), { name: "banner.png" })] : [])];
+const infoEmbed = ({ title, description }, banner) => {
+  const e = new EmbedBuilder().setColor(content.GOLD).setTitle(title).setDescription(description);
+  if (has("logo.png")) e.setAuthor({ name: SHOP, iconURL: "attachment://logo.png" });
+  if (banner && has("banner.png")) e.setImage("attachment://banner.png");
+  return e;
+};
+const infoMsg = (c, banner) => ({ embeds: [infoEmbed(c, banner)], files: infoFiles(banner) });
 
 async function setupGuild(guild, executor) {
   const g = store.guild(guild.id), report = [];
@@ -183,19 +193,19 @@ async function setupGuild(guild, executor) {
 
   const ch = k => guild.channels.cache.get(g.channels[k]);
   const eng = base, open = ORDERS_OPEN();
-  await upsertMessage(guild, ch("regeln"), "regeln", { embeds: [infoEmbed(content.regeln())] });
-  await upsertMessage(guild, ch("ankuendigungen"), "ankuendigungen", { embeds: [infoEmbed(content.ankuendigungen(SHOP))] });
-  await upsertMessage(guild, ch("preise"), "preise", { embeds: [infoEmbed(content.preise(eng))] });
-  await upsertMessage(guild, ch("berater"), "berater", { embeds: [infoEmbed(content.berater())] });
-  await upsertMessage(guild, ch("fragen"), "fragen", { embeds: [infoEmbed(content.fragen())] });
-  await upsertMessage(guild, ch("bewertungen"), "bewertungen", { embeds: [infoEmbed(content.bewertungen())] });
-  await upsertMessage(guild, ch("bestellungen"), "bestellungen", { embeds: [infoEmbed(content.bestellungen())] });
-  await upsertMessage(guild, ch("chats"), "chats", { embeds: [infoEmbed(content.chats())] });
-  await upsertMessage(guild, ch("logs"), "logs", { embeds: [infoEmbed(content.logs())] });
+  await upsertMessage(guild, ch("regeln"), "regeln", infoMsg(content.regeln()), true);
+  await upsertMessage(guild, ch("ankuendigungen"), "ankuendigungen", infoMsg(content.ankuendigungen(SHOP), true), true);
+  await upsertMessage(guild, ch("preise"), "preise", infoMsg(content.preise(eng)), true);
+  await upsertMessage(guild, ch("berater"), "berater", infoMsg(content.berater()), true);
+  await upsertMessage(guild, ch("fragen"), "fragen", infoMsg(content.fragen()), true);
+  await upsertMessage(guild, ch("bewertungen"), "bewertungen", infoMsg(content.bewertungen()), true);
+  await upsertMessage(guild, ch("bestellungen"), "bestellungen", infoMsg(content.bestellungen()), true);
+  await upsertMessage(guild, ch("chats"), "chats", infoMsg(content.chats()), true);
+  await upsertMessage(guild, ch("logs"), "logs", infoMsg(content.logs()), true);
   await upsertMessage(guild, ch("start"), "start", {
-    embeds: [infoEmbed(content.start(open))],
+    ...infoMsg(content.start(open)),
     components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("order|0").setStyle(ButtonStyle.Success).setLabel("Bestellung starten").setEmoji("🛒"))],
-  });
+  }, true);
   for (const p of P) {
     await upsertMessage(guild, ch("duefte"), `scent:${p.id}`, { embeds: [scentEmbed(p)], components: scentComponents(p, guild.id), files: scentFile(p) }, true);
   }
