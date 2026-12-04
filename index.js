@@ -56,11 +56,11 @@ const OVERRIDES = [
   [/konto|account|login|anmeld|registr|passwort/,
     "Ein Konto brauchst du hier nicht. Du bestellst direkt über ein privates Ticket.", ["cart"]],
   [/kontakt|besitzer|inhaber|support|echte person|telefon|nummer|whatsapp|e-?mail|\bmail\b/,
-    "Öffne ein Ticket in **#bestellung-starten** oder schreib in **#fragen**. Der Besitzer und das Team antworten dort.", ["cart"]],
+    "Öffne ein Ticket in **🛒┃bestellung-starten** oder schreib in **❓┃fragen**. Der Besitzer und das Team antworten dort.", ["cart"]],
   [/rucksend|ruckgabe|widerruf|umtausch|retoure|erstatt|geld zuruck|kaputt|beschadigt|defekt|ausgelaufen|zerbrochen/,
     "Zu Rückgabe und Widerruf klärt der Besitzer das mit dir im Ticket. Wenn etwas beschädigt ankommt, schick dort bitte ein Foto.", ["cart"]],
   [/wie bestell|wie kauf|bestellvorgang|bestellen|kaufen|warenkorb|in den korb|checkout|zur kasse|\bkasse\b/,
-    "So bestellst du: Klick bei einem Duft in **#düfte** auf **Bestellen** oder in **#bestellung-starten** auf **Bestellung starten**. Es öffnet sich ein privates Ticket nur für dich und das Team. Dort klärst du Adresse (nur Deutschland), Zahlung und Versand mit dem Besitzer.", ["cart"]],
+    "So bestellst du: Klick im Kanal eines Dufts auf **Jetzt bestellen** oder in **🛒┃bestellung-starten** auf **Bestellung starten**. Es öffnet sich ein privates Ticket nur für dich und das Team. Dort klärst du Adresse (nur Deutschland), Zahlung und Versand mit dem Besitzer.", ["cart"]],
 ];
 
 function advise(uid, rawText) {
@@ -74,15 +74,21 @@ function advise(uid, rawText) {
 /* ---------- Embeds / Komponenten ---------- */
 function scentEmbed(p, eng = base) {
   const n = stockOf(p), like = eng.likeTxt(p);
+  const em = (content.SCENT_CH[p.id] || ["🧴"])[0];
   const lager = n <= 0 ? "❌ Ausverkauft" : n <= 2 ? `⚠️ Nur noch ${n}` : "✅ Auf Lager";
+  const moods = p.mood.map(m => `${content.MOOD_EMOJI[m] || ""} ${m}`.trim()).join("  ·  ");
+  const seasons = content.SEASON_EMOJI.filter(([k]) => p.season.includes(k)).map(([k, e]) => `${e} ${k}`).join("  ");
   const e = new EmbedBuilder()
-    .setTitle(fullName(p)).setColor(COLOR[p.cat])
-    .setDescription(`*${eng.CATS[p.cat]}* · ${p.mood.join(", ")}${like ? `\n${like}` : ""}`)
+    .setTitle(`${em} ${fullName(p)}`).setColor(COLOR[p.cat])
+    .setDescription(`${content.CAT_EMOJI[p.cat]} **${eng.CATS[p.cat]}**\n${moods}${like ? `\n\n💭 ${like}` : ""}`)
     .addFields(
-      { name: "Duftnoten", value: `**Kopf:** ${p.top}\n**Herz:** ${p.heart}\n**Basis:** ${p.base}` },
-      { name: "Passt zu", value: `${p.use}\n${p.season} · eher ${p.time === "Tag" ? "für den Tag" : "für den Abend"}`, inline: true },
-      { name: "Preis", value: `**3 ml: ${eur(priceOf(p))}**`, inline: true },
-      { name: "Lager", value: lager, inline: true },
+      { name: "🌿 Duftnoten", value: `🔝 **Kopf:** ${p.top}\n💗 **Herz:** ${p.heart}\n🪵 **Basis:** ${p.base}` },
+      { name: "🕐 Passt zu", value: `${p.time === "Tag" ? "🌞 eher für den Tag" : "🌙 eher für den Abend"}\n${p.use}`, inline: true },
+      { name: "🗓️ Saison", value: seasons || p.season, inline: true },
+      { name: "​", value: "​", inline: true },
+      { name: "💶 Preis", value: `**3 ml · ${eur(priceOf(p))}**`, inline: true },
+      { name: "📦 Lager", value: lager, inline: true },
+      { name: "🚚 Versand", value: `${eur(base.SHIP)} · ab ${eur(base.FREE_FROM)} gratis`, inline: true },
     )
     .setFooter({ text: "Abfüllung aus dem Originalflakon · aktuell nur 3 ml", ...(fs.existsSync(path.join(ASSETS, "logo.png")) ? { iconURL: "attachment://logo.png" } : {}) });
   if (fs.existsSync(path.join(ASSETS, `f${p.id}.png`))) e.setThumbnail(`attachment://f${p.id}.png`);
@@ -94,8 +100,8 @@ function scentComponents(p, guildId) {
   const n = stockOf(p), g = store.guild(guildId);
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`order|${p.id}`).setStyle(ButtonStyle.Success)
-      .setLabel(n > 0 ? "Bestellen" : "Ausverkauft").setEmoji(n > 0 ? "🛒" : "❌").setDisabled(n <= 0));
-  if (g.channels.berater) row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel("Berater fragen")
+      .setLabel(n > 0 ? "Jetzt bestellen" : "Ausverkauft").setEmoji(n > 0 ? "🛒" : "❌").setDisabled(n <= 0));
+  if (g.channels.berater) row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel("Berater fragen").setEmoji("🧪")
     .setURL(`https://discord.com/channels/${guildId}/${g.channels.berater}`));
   return [row];
 }
@@ -107,9 +113,9 @@ function chipRows(chips, guildId) {
     const label = String(label0).slice(0, 78);
     let b = null, m;
     if ((m = /^go(\d+)$/.exec(key))) {
-      const mid = g.messages[`scent:${m[1]}`];
-      if (mid && g.channels.duefte) b = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(`${label} ansehen`.slice(0, 80)).setEmoji("🔎")
-        .setURL(`https://discord.com/channels/${guildId}/${g.channels.duefte}/${mid}`);
+      const mid = g.messages[`scent:${m[1]}`], cid = g.channels[`scent:${m[1]}`];
+      if (mid && cid) b = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(`${label} ansehen`.slice(0, 80)).setEmoji("🔎")
+        .setURL(`https://discord.com/channels/${guildId}/${cid}/${mid}`);
     } else if (key === "cart") {
       if (g.channels.start) b = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(label).setEmoji("🛒")
         .setURL(`https://discord.com/channels/${guildId}/${g.channels.start}`);
@@ -172,13 +178,22 @@ async function setupGuild(guild, executor) {
   g.teamRole = team.id;
   if (executor) await executor.roles.add(team).catch(() => report.push("⚠️ Konnte dir die Rolle Team nicht geben (Rolle des Bots muss über Team stehen)"));
 
-  const findCat = n => guild.channels.cache.find(c => c.type === ChannelType.GuildCategory && c.name.toLowerCase() === n.toLowerCase());
-  const mkCat = async (name, kind) => findCat(name) || guild.channels.create({ name, type: ChannelType.GuildCategory, permissionOverwrites: overwritesFor(guild, team, kind), reason: "Chroto Frags Setup" });
+  const norm = n => String(n).toLowerCase().replace(/[^a-z0-9äöüß]/g, "");
+  const findCat = n => guild.channels.cache.find(c => c.type === ChannelType.GuildCategory && norm(c.name) === norm(n));
+  const mkCat = async (name, kind) => {
+    const old = findCat(name);
+    if (old) { if (old.name !== name) await old.setName(name).catch(() => {}); return old; }
+    return guild.channels.create({ name, type: ChannelType.GuildCategory, permissionOverwrites: overwritesFor(guild, team, kind), reason: "Chroto Frags Setup" });
+  };
 
   for (const block of content.layout) {
     const cat = await mkCat(block.cat, block.private ? "private" : "public");
-    for (const ch of block.channels) {
-      let c = guild.channels.cache.get(g.channels[ch.key]) || guild.channels.cache.find(x => x.type === ChannelType.GuildText && x.name === ch.name && x.parentId === cat.id);
+    const specs = block.scents
+      ? P.map(p => ({ key: `scent:${p.id}`, name: `${content.SCENT_CH[p.id][0]}┃${content.SCENT_CH[p.id][1]}`, readonly: true }))
+      : block.channels;
+    for (const ch of specs) {
+      let c = guild.channels.cache.get(g.channels[ch.key]) || guild.channels.cache.find(x => x.type === ChannelType.GuildText && norm(x.name) === norm(ch.name) && x.parentId === cat.id);
+      if (c && c.name !== ch.name) await c.setName(ch.name).catch(() => {});
       if (!c) {
         c = await guild.channels.create({ name: ch.name, type: ChannelType.GuildText, parent: cat.id,
           permissionOverwrites: block.private ? overwritesFor(guild, team, "private") : ch.readonly ? overwritesFor(guild, team, "readonly") : [], reason: "Chroto Frags Setup" });
@@ -207,14 +222,14 @@ async function setupGuild(guild, executor) {
     components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("order|0").setStyle(ButtonStyle.Success).setLabel("Bestellung starten").setEmoji("🛒"))],
   }, true);
   for (const p of P) {
-    await upsertMessage(guild, ch("duefte"), `scent:${p.id}`, { embeds: [scentEmbed(p)], components: scentComponents(p, guild.id), files: scentFile(p) }, true);
+    await upsertMessage(guild, ch(`scent:${p.id}`), `scent:${p.id}`, { embeds: [scentEmbed(p)], components: scentComponents(p, guild.id), files: scentFile(p) }, true);
   }
-  report.push(`Willkommensnachrichten und ${P.length} Duft-Karten sind aktuell`);
+  report.push(`Willkommensnachrichten und ${P.length} Duft-Kanäle mit Karten sind aktuell`);
   return report;
 }
 
 async function refreshScent(guild, p) {
-  const g = store.guild(guild.id), id = g.messages[`scent:${p.id}`], c = guild.channels.cache.get(g.channels.duefte);
+  const g = store.guild(guild.id), id = g.messages[`scent:${p.id}`], c = guild.channels.cache.get(g.channels[`scent:${p.id}`]);
   if (!id || !c) return;
   const m = await c.messages.fetch(id).catch(() => null);
   if (m) await m.edit({ embeds: [scentEmbed(p)], components: scentComponents(p, guild.id) }).catch(e => console.error("Aktualisieren:", e.message));
@@ -269,22 +284,22 @@ async function createTicket(interaction) {
     ],
     reason: `Bestellung ${no}`,
   });
-  const emb = new EmbedBuilder().setColor(content.GOLD).setTitle(`Bestellung ${no}`)
-    .setDescription(`Hallo <@${uid}>, danke für deine Bestellung! Der Besitzer meldet sich hier bei dir.`)
+  const emb = new EmbedBuilder().setColor(content.GOLD).setTitle(`🧾 Bestellung ${no}`)
+    .setDescription(`👋 Hallo <@${uid}>, danke für deine Bestellung! Der Besitzer meldet sich hier bei dir.`)
     .addFields(
-      { name: "Düfte (3 ml)", value: items.slice(0, 1000) },
-      ...(note ? [{ name: "Anmerkung", value: note.slice(0, 1000) }] : []),
-      ...(p ? [{ name: "Preis laut Karte", value: `${fullName(p)}: ${eur(priceOf(p))} (3 ml)` }] : []),
-      { name: "Nächste Schritte", value: `1. Schreib hier deinen Namen und deine Lieferadresse (nur Deutschland).\n2. Der Besitzer nennt dir Gesamtpreis und Zahlung.\n3. Versand ${eur(base.SHIP)}, ab ${eur(base.FREE_FROM)} kostenlos.` },
-    ).setFooter({ text: "Schick keine Passwörter. Adresse und Zahlung nur in diesem Ticket." });
+      { name: "🧴 Düfte (3 ml)", value: items.slice(0, 1000) },
+      ...(note ? [{ name: "📝 Anmerkung", value: note.slice(0, 1000) }] : []),
+      ...(p ? [{ name: "💶 Preis laut Karte", value: `${fullName(p)}: ${eur(priceOf(p))} (3 ml)` }] : []),
+      { name: "👣 Nächste Schritte", value: `1️⃣ Schreib hier deinen Namen und deine Lieferadresse (nur Deutschland).\n2️⃣ Der Besitzer nennt dir Gesamtpreis und Zahlung.\n3️⃣ Versand ${eur(base.SHIP)}, ab ${eur(base.FREE_FROM)} kostenlos.` },
+    ).setFooter({ text: "🔐 Schick keine Passwörter. Adresse und Zahlung nur in diesem Ticket." });
   await ch.send({
     content: `<@${uid}> <@&${g.teamRole}>`, embeds: [emb], allowedMentions: { users: [uid], roles: [g.teamRole] },
     components: [new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId("t|claim").setStyle(ButtonStyle.Success).setLabel("Übernehmen"),
-      new ButtonBuilder().setCustomId("t|close").setStyle(ButtonStyle.Danger).setLabel("Schließen"))],
+      new ButtonBuilder().setCustomId("t|claim").setStyle(ButtonStyle.Success).setLabel("Übernehmen").setEmoji("✋"),
+      new ButtonBuilder().setCustomId("t|close").setStyle(ButtonStyle.Danger).setLabel("Schließen").setEmoji("🔒"))],
   });
   const bc = guild.channels.cache.get(g.channels.bestellungen);
-  if (bc) await bc.send({ embeds: [new EmbedBuilder().setColor(content.GOLD).setTitle(`Neue Bestellung ${no}`).setDescription(`<#${ch.id}> von <@${uid}>`).addFields({ name: "Düfte", value: items.slice(0, 1000) })],
+  if (bc) await bc.send({ embeds: [new EmbedBuilder().setColor(content.GOLD).setTitle(`🛎️ Neue Bestellung ${no}`).setDescription(`<#${ch.id}> von <@${uid}>`).addFields({ name: "🧴 Düfte", value: items.slice(0, 1000) })],
     content: `<@&${g.teamRole}>`, allowedMentions: { roles: [g.teamRole] } }).catch(() => {});
   await logTo(guild, `🎫 ${no} erstellt von ${interaction.user.tag}`);
   return interaction.editReply({ content: `Dein Ticket ist da: <#${ch.id}>` });
@@ -301,7 +316,7 @@ async function ticketButton(interaction, action) {
     const rows = interaction.message.components.map(r => ActionRowBuilder.from(r));
     rows[0].components[0].setDisabled(true).setLabel("Übernommen");
     await interaction.update({ components: rows });
-    return ch.send({ content: `<@${interaction.user.id}> hat die Bestellung übernommen.`, allowedMentions: { parse: [] } });
+    return ch.send({ content: `✅ <@${interaction.user.id}> hat die Bestellung übernommen.`, allowedMentions: { parse: [] } });
   }
   if (action === "close") {
     if (!team && !mine) return interaction.reply({ content: "Nur der Ersteller oder das Team kann schließen.", flags: EPH });
@@ -312,8 +327,8 @@ async function ticketButton(interaction, action) {
     await ch.permissionOverwrites.edit(t.creator, { SendMessages: false }).catch(() => {});
     await ch.setName(`geschlossen-${String(t.n).padStart(4, "0")}`).catch(() => {});
     await logTo(guild, `🔒 ${orderNo(t.n)} geschlossen von ${interaction.user.tag}`);
-    return ch.send({ embeds: [new EmbedBuilder().setColor(0xb54a4a).setTitle("Ticket geschlossen").setDescription("Der Ersteller kann nicht mehr schreiben. Das Team kann den Kanal endgültig löschen.")],
-      components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("t|delete").setStyle(ButtonStyle.Danger).setLabel("Endgültig löschen"))] });
+    return ch.send({ embeds: [new EmbedBuilder().setColor(0xb54a4a).setTitle("🔒 Ticket geschlossen").setDescription("Der Ersteller kann nicht mehr schreiben. Das Team kann den Kanal endgültig löschen.")],
+      components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("t|delete").setStyle(ButtonStyle.Danger).setLabel("Endgültig löschen").setEmoji("🗑️"))] });
   }
   if (action === "delete") {
     if (!team) return interaction.reply({ content: "Nur das Team darf löschen.", flags: EPH });
