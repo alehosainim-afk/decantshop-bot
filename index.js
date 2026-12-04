@@ -325,15 +325,25 @@ async function ticketButton(interaction, action) {
   }
   if (action === "close") {
     if (!team && !mine) return interaction.reply({ content: "Nur der Ersteller oder das Team kann schließen.", flags: EPH });
-    if (t.closed) return interaction.reply({ content: "Schon geschlossen.", flags: EPH });
+    if (t.closed) return interaction.reply({ content: "Wird schon geschlossen.", flags: EPH });
     t.closed = true;
-    await interaction.reply({ content: "Das Ticket wird geschlossen." });
-    await ch.setTopic(topicOf(t));
-    await ch.permissionOverwrites.edit(t.creator, { SendMessages: false }).catch(() => {});
-    await ch.setName(`geschlossen-${String(t.n).padStart(4, "0")}`).catch(() => {});
-    await logTo(guild, `🔒 ${orderNo(t.n)} geschlossen von ${interaction.user.tag}`);
-    return ch.send({ embeds: [new EmbedBuilder().setColor(0xb54a4a).setTitle("🔒 Ticket geschlossen").setDescription("Der Ersteller kann nicht mehr schreiben. Das Team kann den Kanal endgültig löschen.")],
-      components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("t|delete").setStyle(ButtonStyle.Danger).setLabel("Endgültig löschen").setEmoji("🗑️"))] });
+    await ch.setTopic(topicOf(t)).catch(() => {});
+    await interaction.reply({ content: "🔒 Das Ticket wird geschlossen und in 5 Sekunden gelöscht." });
+    const no = orderNo(t.n);
+    // Verlauf als Textdatei im Log-Kanal sichern (nur Team sichtbar), dann Kanal löschen
+    try {
+      const all = []; let before;
+      for (let i = 0; i < 10; i++) {
+        const batch = await ch.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
+        if (!batch.size) break;
+        all.push(...batch.values()); before = batch.last().id;
+        if (batch.size < 100) break;
+      }
+      const text = all.reverse().map(m => `[${new Date(m.createdTimestamp).toISOString().slice(0, 16).replace("T", " ")}] ${m.author.tag}: ${m.content || ""}${m.embeds.length ? ` [${m.embeds.map(e => e.title || "Embed").join(", ")}]` : ""}${m.attachments.size ? ` [Anhang: ${m.attachments.map(x => x.name).join(", ")}]` : ""}`).join("\n");
+      const lc = guild.channels.cache.get(store.guild(guild.id).channels.logs);
+      if (lc) await lc.send({ content: `🔒 **${no}** geschlossen von ${interaction.user.tag}. Verlauf im Anhang.`, files: [new AttachmentBuilder(Buffer.from(text || "(leer)", "utf8"), { name: `${no}.txt` })], allowedMentions: { parse: [] } });
+    } catch (e) { console.error("Verlauf speichern:", e.message); await logTo(guild, `🔒 ${no} geschlossen von ${interaction.user.tag} (Verlauf konnte nicht gespeichert werden)`); }
+    return setTimeout(() => ch.delete(`Ticket ${no} geschlossen`).catch(e => console.error("Löschen:", e.message)), 5000);
   }
   if (action === "delete") {
     if (!team) return interaction.reply({ content: "Nur das Team darf löschen.", flags: EPH });
