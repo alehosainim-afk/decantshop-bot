@@ -1,0 +1,12 @@
+{
+  "name": "chroto-frags-bot",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "scripts": { "start": "node index.js", "check": "node -e \"require('./index.js');console.log('OK');process.exit(0)\"" },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "discord.js": "^14.16.3",
+    "mongodb": "^6.9.0"
+  }
+}
