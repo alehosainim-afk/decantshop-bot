@@ -68,7 +68,7 @@ function advise(uid, rawText) {
   const t = eng.N(rawText);
   for (const [re, txt, chips] of OVERRIDES) if (re.test(t)) return { text: txt, chips: chips.map(k => [k === "cart" ? "Bestellung starten" : k, k]) };
   const [a, c] = eng.reply(rawText.slice(0, 300));
-  return { text: markSoldOut(a), chips: c };
+  return { text: a, chips: c };
 }
 
 /* ---------- Embeds / Komponenten ---------- */
@@ -106,15 +106,20 @@ function scentComponents(p, guildId) {
   return [row];
 }
 
+const LABEL_EMOJI = [[/^duft empfehlen/i, "🧴"], [/^preise?$/i, "💶"], [/^versand/i, "🚚"], [/^alle düfte/i, "📚"], [/noch eine idee/i, "🔄"],
+  [/^frisch/i, "🍃"], [/^süß/i, "🍯"], [/^würzig/i, "🌶️"], [/^günstig/i, "💸"], [/^noten/i, "🌿"], [/^preis$/i, "💶"], [/^vergleich/i, "⚖️"],
+  [/^nur niche/i, "💎"], [/^nur designer/i, "👔"], [/^nur middle/i, "🕌"], [/^testtipps/i, "💡"], [/^größe/i, "📏"], [/^ähnlich/i, "👃"]];
+const decorate = l => { const f = LABEL_EMOJI.find(([re]) => re.test(l)); return f ? `${f[1]} ${l}` : l; };
+
 function chipRows(chips, guildId) {
   const g = store.guild(guildId), btns = [], seen = new Set();
   for (const [label0, key] of chips) {
     if (btns.length >= 10) break;
-    const label = String(label0).slice(0, 78);
+    const label = decorate(String(label0)).slice(0, 78);
     let b = null, m;
     if ((m = /^go(\d+)$/.exec(key))) {
       const mid = g.messages[`scent:${m[1]}`], cid = g.channels[`scent:${m[1]}`];
-      if (mid && cid) b = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(`${label} ansehen`.slice(0, 80)).setEmoji("🔎")
+      if (mid && cid) b = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel((/^ansehen/i.test(label0) ? label0 : `${label0} ansehen`).slice(0, 80)).setEmoji("🔎")
         .setURL(`https://discord.com/channels/${guildId}/${cid}/${mid}`);
     } else if (key === "cart") {
       if (g.channels.start) b = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(label).setEmoji("🛒")
@@ -385,11 +390,90 @@ async function onCommand(i) {
 
 /* ---------- Berater ---------- */
 const cooldown = new Map();
+const CAT_BY_NAME = Object.fromEntries(Object.entries(base.CATS).map(([k, v]) => [v, k]));
+const emojiOf = p => (content.SCENT_CH[p.id] || ["🧴"])[0];
+const stockTag = p => { const n = stockOf(p); return n <= 0 ? "❌ ausverkauft" : n <= 2 ? `⚠️ nur noch ${n}` : "✅ auf Lager"; };
+const moodEm = str => str.replace(/frisch|fruchtig|süß|würzig/g, m => `${content.MOOD_EMOJI[m]} ${m}`);
+const findScent = str => P.find(p => str.startsWith(fullName(p))) || P.find(p => str.startsWith(p.name));
+const TOPIC_EMOJI = [[/ticket/i, "🛒"], [/niche|designer|middle eastern/i, "🏷️"], [/versand|liefer|paket/i, "🚚"], [/preis|kost|€/i, "💶"], [/hält|haltbar|sprüh|anwendung/i, "⏳"],
+  [/geschenk/i, "🎁"], [/abfüllung|decant|original/i, "🧴"], [/hallo|hey|hi\b/i, "👋"], [/test|auftragen|sprüh/i, "💡"]];
+
+/** Wandelt die Textantwort der Regeln in eine übersichtliche Karte mit Feldern und Emojis um. */
+function prettify(text) {
+  const lines = text.split("\n"), embed = new EmbedBuilder().setColor(content.GOLD);
+  let files = [];
+  const bullets = lines.filter(l => l.startsWith("• "));
+
+  // A) Duft-Steckbrief -> richtige Duft-Karte
+  const cp = P.find(p => lines[0].startsWith(fullName(p) + " (")) ;
+  if (cp && /^Kopf:/m.test(text)) return { embeds: [scentEmbed(cp)], files: scentFile(cp) };
+
+  // B) Empfehlungen
+  const reco = bullets.map(l => /^• (.+?) \(([^)]+)\): (.+?) · (\d+) ml ([\d.,]+ €)$/.exec(l)).filter(Boolean);
+  if (reco.length && reco.length === bullets.length) {
+    const first = lines.findIndex(l => l.startsWith("• ")), last = lines.length - 1 - [...lines].reverse().findIndex(l => l.startsWith("• "));
+    embed.setTitle("💡 Meine Empfehlung").setDescription(lines.slice(0, first).join(" ") || "Das passt zu dir:");
+    for (const [, name, cat, why, ml, pr] of reco) {
+      const p = findScent(name);
+      embed.addFields({ name: `${p ? emojiOf(p) : "🧴"} ${name}`.slice(0, 256),
+        value: `${content.CAT_EMOJI[CAT_BY_NAME[cat]] || "🏷️"} ${cat}\n${moodEm(why)}\n💶 **${pr}** (${ml} ml)${p ? ` · ${stockTag(p)}` : ""}`.slice(0, 1024) });
+    }
+    const tail = lines.slice(last + 1).join(" ").trim();
+    if (tail) embed.setFooter({ text: `🔄 ${tail}`.slice(0, 2048) });
+    const p0 = findScent(reco[0][1]); if (p0 && has(`f${p0.id}.png`)) { embed.setThumbnail(`attachment://f${p0.id}.png`); files = [new AttachmentBuilder(path.join(ASSETS, `f${p0.id}.png`), { name: `f${p0.id}.png` })]; }
+    return { embeds: [embed], files };
+  }
+
+  // C) Sortiment / Marke / günstigste
+  const list = bullets.map(l => /^• (.+?) \(ab ([\d.,]+ €)\)$/.exec(l) || /^• (.+?): ([\d.,]+ €)$/.exec(l)).filter(Boolean);
+  if (list.length && list.length === bullets.length) {
+    const groups = []; let cur = { head: null, rows: [] };
+    for (const l of lines) {
+      if (l.startsWith("• ")) { const m = /^• (.+?)(?: \(ab ([\d.,]+ €)\)|: ([\d.,]+ €))$/.exec(l); const p = findScent(m[1]);
+        cur.rows.push(`${p ? emojiOf(p) : "🧴"} **${m[1]}** · ${m[2] ? "ab " : ""}${m[2] || m[3]}${p ? ` · ${stockTag(p)}` : ""}`); }
+      else if (l.endsWith(":")) { if (cur.rows.length || cur.head) groups.push(cur); cur = { head: l.slice(0, -1), rows: [] }; }
+    }
+    groups.push(cur);
+    const intro = groups.length === 1 && groups[0].head;
+    embed.setTitle(intro ? `🧴 ${groups[0].head}` : "🧴 Unsere Düfte");
+    for (const g of groups) if (g.rows.length) embed.addFields({ name: intro ? "Düfte" : `${content.CAT_EMOJI[CAT_BY_NAME[g.head]] || "🧴"} ${g.head || "Düfte"}`, value: g.rows.join("\n").slice(0, 1024) });
+    embed.setFooter({ text: "Tipp: Klick unten auf einen Duft für die Karte" });
+    return { embeds: [embed], files };
+  }
+
+  // D) Preisübersicht
+  const rows = lines.map(l => /^(Middle Eastern|Designer|Niche): ([\d.,]+ €)$/.exec(l)).filter(Boolean);
+  if (rows.length >= 2) {
+    embed.setTitle("💶 Preise").setDescription("🧪 Aktuell gibt es **nur 3 ml**.");
+    for (const [, c, pr] of rows) embed.addFields({ name: `${content.CAT_EMOJI[CAT_BY_NAME[c]]} ${c}`, value: `**${pr}**`, inline: true });
+    const rest = lines.filter(l => !/^(Middle Eastern|Designer|Niche): /.test(l) && !/^Aktuell gibt es/.test(l)).join(" ");
+    if (rest) embed.addFields({ name: "🚚 Versand", value: rest.replace(/^Versand /, "Versand ").slice(0, 1024) });
+    return { embeds: [embed], files };
+  }
+
+  // E) Vergleich
+  const cmp = lines.filter(l => findScent(l) && /\), /.test(l) === false && /\(.+\): .+ab [\d.,]+ €$/.test(l));
+  if (cmp.length >= 2) {
+    embed.setTitle("⚖️ Vergleich");
+    for (const l of cmp) { const m = /^(.+?) \(([^)]+)\): (.+)$/.exec(l), p = findScent(m[1]);
+      embed.addFields({ name: `${p ? emojiOf(p) : "🧴"} ${m[1]}`.slice(0, 256), value: `${content.CAT_EMOJI[CAT_BY_NAME[m[2]]] || "🏷️"} ${m[2]}\n${moodEm(m[3])}`.slice(0, 1024), inline: true }); }
+    const notes = lines.find(l => l.startsWith("Kopfnoten:")); if (notes) embed.addFields({ name: "🔝 Kopfnoten", value: notes.replace("Kopfnoten: ", "").replace(/ \| /g, "\n").slice(0, 1024) });
+    const rest = lines.filter(l => !cmp.includes(l) && l !== notes).join(" "); if (rest) embed.setDescription(`💡 ${rest}`.slice(0, 4000));
+    return { embeds: [embed], files };
+  }
+
+  // F) Normaler Text mit Themen-Emoji und kurzen Absätzen
+  const em = (TOPIC_EMOJI.find(([re]) => re.test(text)) || [0, "💬"])[1];
+  const body = lines.join("\n").replace(/(^| )(Middle Eastern|Designer|Niche): /g, (m, sp, c) => `\n\n${content.CAT_EMOJI[CAT_BY_NAME[c]]} **${c}:** `).replace(/([.!?]) (?=[A-ZÄÖÜ])/g, "$1\n\n").trim();
+  embed.setDescription(`${em} ${body}`.slice(0, 4000));
+  return { embeds: [embed], files };
+}
+
 function adviceReply(uid, text, guildId, who) {
   const r = advise(uid, text);
-  const e = new EmbedBuilder().setColor(content.GOLD).setDescription(r.text.slice(0, 4000));
-  if (who) e.setAuthor({ name: `${who} fragt: ${text}`.slice(0, 256) });
-  return { embeds: [e], components: chipRows(r.chips, guildId), allowedMentions: { parse: [], repliedUser: false } };
+  const pr = prettify(r.text);
+  if (who) { const e = pr.embeds[0]; e.setAuthor({ name: `${who} fragt: ${text}`.slice(0, 256) }); }
+  return { embeds: pr.embeds, files: pr.files || [], components: chipRows(r.chips, guildId), allowedMentions: { parse: [], repliedUser: false } };
 }
 async function onMessage(m) {
   if (m.author.bot || !m.guild) return;
